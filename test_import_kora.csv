@@ -1,0 +1,4 @@
+reference,type,quantite,motif,date_mouvement
+INFO-001,entree,5,test_import,2026-12-11
+INFO-002,sortie,2,test_import,2026-12-11
+PAP-003,entree,10,test_import,2026-12-11
