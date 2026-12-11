@@ -1,0 +1,272 @@
+{
+  "name": "IMPORT_CSV",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "file_id"
+            },
+            {
+              "name": "file_name"
+            },
+            {
+              "name": "chat_id"
+            },
+            {
+              "name": "import_id"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -800,
+        -32
+      ],
+      "id": "8e1e9f67-b19e-4256-b596-28479accd8eb",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.file_id }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -608,
+        -32
+      ],
+      "id": "ef2daae9-0f07-4b44-b46a-44c02cff6d13",
+      "name": "Get a file",
+      "webhookId": "47b34e8a-92a1-4337-a9e9-100804fef26a",
+      "credentials": {
+        "telegramApi": {
+          "id": "HWuABrX1FO8TF7wA",
+          "name": "Telegram account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "headerRow": true
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        -384,
+        -32
+      ],
+      "id": "2560ff10-e021-4cb3-b0dc-d63eb04bbc63",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst lignes = $input.all();\n\nconst resultat = lignes.map((item, index) => {\n  const ligne = item.json;\n\n  const reference = String(ligne.reference ?? '').trim();\n  const type = String(ligne.type ?? '').trim().toLowerCase();\n  const quantite = Number(ligne.quantite);\n  const motif = String(ligne.motif ?? '').trim().toLowerCase();\n  const date = String(ligne.date_mouvement ?? '').trim();\n\n  const erreurs = [];\n\n  if (!reference) erreurs.push('Référence manquante');\n  if (!['entree', 'sortie'].includes(type)) {\n    erreurs.push('Type invalide : entree ou sortie attendu');\n  }\n  if (!Number.isInteger(quantite) || quantite <= 0) {\n    erreurs.push('Quantité invalide : entier positif attendu');\n  }\n  if (!motif) erreurs.push('Motif manquant');\n\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) ||\n      Number.isNaN(Date.parse(date)) ||\n      new Date(date).toISOString().slice(0, 10) !== date) {\n    erreurs.push('Date invalide : format AAAA-MM-JJ attendu');\n  }\n\n  return {\n    json: {\n      numero_ligne: index + 2,\n      reference,\n      type,\n      quantite,\n      motif,\n      date_mouvement: date,\n      valide: erreurs.length === 0,\n      erreurs\n    }\n  };\n});\n\nreturn resultat;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -176,
+        -32
+      ],
+      "id": "1bedef71-34a8-4308-a43f-4aec22e7d12b",
+      "name": "VALIDER_LIGNES_CSV"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nreturn $input.all().map(item => {\n  const ligne = item.json;\n\n  let erreurs = ligne.erreurs ?? [];\n\n  if (typeof erreurs === 'string') {\n    try {\n      erreurs = JSON.parse(erreurs);\n    } catch {\n      erreurs = ['Impossible de lire les erreurs de validation'];\n    }\n  }\n\n  if (!Array.isArray(erreurs)) {\n    erreurs = [];\n  }\n\n  const produitExiste =\n    ligne.produit_existe === true ||\n    ligne.produit_existe === 'true';\n\n  if (!produitExiste) {\n    erreurs.push('Référence produit inexistante ou inactive');\n  }\n\n  const formatValide =\n    ligne.valide === true ||\n    ligne.valide === 'true';\n\n  return {\n    json: {\n      ...ligne,\n      erreurs,\n      produit_existe: produitExiste,\n      importable: formatValide && produitExiste && erreurs.length === 0\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        -16
+      ],
+      "id": "8f8f8264-15c7-4eb6-9b6c-7bd121317b8b",
+      "name": "CLASSER_LIGNES_IMPORT"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst lignes = $input.all().map(item => item.json);\n\nconst importables = lignes.filter(l => l.importable === true);\nconst rejetees = lignes.filter(l => l.importable !== true);\n\nreturn [{\n  json: {\n    import_id: $('When Executed by Another Workflow').first().json.import_id,\n    file_name: $('When Executed by Another Workflow').first().json.file_name,\n    chat_id: $('When Executed by Another Workflow').first().json.chat_id,\n    total_lignes: lignes.length,\n    lignes_importables: importables.length,\n    lignes_rejetees: rejetees.length,\n    quantite_totale_entrees: importables\n      .filter(l => l.type === 'entree')\n      .reduce((total, l) => total + Number(l.quantite), 0),\n    quantite_totale_sorties: importables\n      .filter(l => l.type === 'sortie')\n      .reduce((total, l) => total + Number(l.quantite), 0),\n    importables,\n    rejetees,\n    statut: 'en_attente_validation'\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        -176
+      ],
+      "id": "8674e3c6-e6a1-45c4-b94d-867134672634",
+      "name": "PREPARER_APERCU_IMPORT"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "\nWITH nouvelle_importation AS (\n    INSERT INTO public.imports_csv (\n        import_id,\n        chat_id,\n        file_name,\n        total_lignes,\n        lignes_importables,\n        lignes_rejetees\n    )\n    VALUES (\n        $1,\n        $2,\n        $3,\n        $4,\n        $5::jsonb,\n        $6::jsonb\n    )\n    ON CONFLICT (import_id) DO NOTHING\n    RETURNING import_id, statut, date_creation\n)\nSELECT\n    import_id,\n    statut,\n    date_creation,\n    TRUE AS nouvelle_importation\nFROM nouvelle_importation\n\nUNION ALL\n\nSELECT\n    import_id,\n    statut,\n    date_creation,\n    FALSE AS nouvelle_importation\nFROM public.imports_csv\nWHERE import_id = $1\n  AND NOT EXISTS (\n      SELECT 1 FROM nouvelle_importation\n  );\n",
+        "options": {
+          "queryReplacement": "=\n{{ [\n  $json.import_id,\n  $json.chat_id,\n  $json.file_name,\n  $json.total_lignes,\n  JSON.stringify($json.importables),\n  JSON.stringify($json.rejetees)\n] }}\n"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        512,
+        -112
+      ],
+      "id": "3e85e7a9-58e6-49d5-b8f1-d1f46c6fe404",
+      "name": "ENREGISTRER_IMPORT_EN_ATTENTE",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst apercu = $('PREPARER_APERCU_IMPORT').first().json;\nconst resultat = $input.first().json;\n\nconst statut = resultat.statut;\nconst nouvelle = resultat.nouvelle_importation === true ||\n                 resultat.nouvelle_importation === 'true';\n\nconst enAttente = statut === 'en_attente_validation';\n\nlet action;\nlet message;\nlet success;\n\nif (enAttente) {\n  action = 'demander_confirmation_import';\n  message = nouvelle\n    ? 'Nouvelle importation analysée. En attente de confirmation humaine.'\n    : 'Cette importation existe déjà et attend toujours une confirmation.';\n  success = true;\n} else {\n  action = 'importation_non_a_confirmer';\n  message = `Cette importation existe déjà avec le statut : ${statut}. Aucune nouvelle confirmation ne sera demandée.`;\n  success = false;\n}\n\nreturn [{\n  json: {\n    success,\n    action,\n    message,\n    import_id: apercu.import_id,\n    chat_id: apercu.chat_id,\n    file_name: apercu.file_name,\n    total_lignes: apercu.total_lignes,\n    lignes_importables: apercu.lignes_importables,\n    lignes_rejetees: apercu.lignes_rejetees,\n    quantite_totale_entrees: apercu.quantite_totale_entrees,\n    quantite_totale_sorties: apercu.quantite_totale_sorties,\n    statut,\n    nouvelle_importation: nouvelle\n  }\n}];\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -64
+      ],
+      "id": "527bdca6-12ac-466e-8db7-dfaacc7724a9",
+      "name": "RETOUR_SUPERVISOR"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "\nSELECT\n    $1::text AS reference,\n    $2::text AS type,\n    $3::text AS quantite,\n    $4::text AS motif,\n    $5::text AS date_mouvement,\n    $6::text AS valide,\n    $7::jsonb AS erreurs,\n    $8::text AS numero_ligne,\n    EXISTS (\n        SELECT 1\n        FROM public.produits\n        WHERE reference = $1\n          AND actif = TRUE\n    ) AS produit_existe;\n",
+        "options": {
+          "queryReplacement": "=\n{{ [\n  $json.reference,\n  $json.type,\n  String($json.quantite),\n  $json.motif,\n  $json.date_mouvement,\n  String($json.valide),\n  JSON.stringify($json.erreurs),\n  String($json.numero_ligne)\n] }}\n"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        0,
+        -48
+      ],
+      "id": "d8bc826e-accc-468a-abaf-12db6185491a",
+      "name": "VERIFIER_REFERENCES_PRODUITS",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get a file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get a file": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "VALIDER_LIGNES_CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VALIDER_LIGNES_CSV": {
+      "main": [
+        [
+          {
+            "node": "VERIFIER_REFERENCES_PRODUITS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CLASSER_LIGNES_IMPORT": {
+      "main": [
+        [
+          {
+            "node": "PREPARER_APERCU_IMPORT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PREPARER_APERCU_IMPORT": {
+      "main": [
+        [
+          {
+            "node": "ENREGISTRER_IMPORT_EN_ATTENTE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ENREGISTRER_IMPORT_EN_ATTENTE": {
+      "main": [
+        [
+          {
+            "node": "RETOUR_SUPERVISOR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VERIFIER_REFERENCES_PRODUITS": {
+      "main": [
+        [
+          {
+            "node": "CLASSER_LIGNES_IMPORT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f8079aef-519a-4560-91f5-4c8e9b39c77e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "785250c169c0a8e48c5b7c0545ab56eee86d8f1bcb2dd18f5f0ae38b6322e03f"
+  },
+  "nodeGroups": [],
+  "id": "I3Q66sRZqH50y2g5",
+  "tags": []
+}

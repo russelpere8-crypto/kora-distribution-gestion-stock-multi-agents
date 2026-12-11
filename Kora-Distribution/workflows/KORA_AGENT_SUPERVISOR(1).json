@@ -1,0 +1,507 @@
+{
+  "name": "KORA_AGENT_SUPERVISOR",
+  "nodes": [
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.message.chat.id }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        128,
+        -176
+      ],
+      "id": "22cfb5e3-47ab-4353-adc6-e6727ecf66fc",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "description": "Délègue à cet agent les demandes concernant :\n- La prédiction des risques de rupture de stock.\n- L'estimation des jours de stock restants.\n- La comparaison avec les délais de livraison fournisseurs.\n- L'identification des produits nécessitant un réapprovisionnement préventif.\n\nUtilise cet agent pour les analyses prédictives de stock.",
+        "workflowId": {
+          "__rl": true,
+          "value": "mAjY7FvCNLKTpfIJ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/mAjY7FvCNLKTpfIJ",
+          "cachedResultName": "KORA_AGENT_INVENTORY"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        256,
+        -176
+      ],
+      "id": "f5d528e4-fa62-47e6-bd8a-98c77bddb050",
+      "name": "Call 'KORA_AGENT_INVENTORY'"
+    },
+    {
+      "parameters": {
+        "description": "\nOutil de gestion des commandes fournisseurs Kora Distribution.\n\nActions disponibles :\n- preparer : préparer les commandes fournisseurs.\n- valider : valider une commande brouillon.\n- envoyer : envoyer une commande validée par Gmail.\n- recevoir : rechercher une commande au statut envoyee et préparer son récapitulatif de réception. Aucune modification du stock.\n- confirmer_reception : transmettre à Inventory une réception complète explicitement confirmée par le responsable.\n\nPour recevoir une commande :\n1. Appeler recevoir avec le commande_id.\n2. Présenter le récapitulatif obtenu au responsable.\n3. Attendre sa confirmation explicite.\n4. Appeler confirmer_reception avec le même commande_id.\n5. Attendre le résultat d'Inventory avant d'annoncer le succès.\n\nNe jamais appeler confirmer_reception sans confirmation explicite.\n",
+        "workflowId": {
+          "__rl": true,
+          "value": "ueKabFXqW6ZNwHki",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/ueKabFXqW6ZNwHki",
+          "cachedResultName": "KORA_AGENT_PURCHASES"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "={{ $fromAI('action', 'Action : preparer, valider, envoyer, recevoir ou confirmer_reception', 'string') }}",
+            "commande_id": "={{ Number($fromAI('commande_id', 'Identifiant numérique de la commande à traiter', 'number')) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "commande_id",
+              "displayName": "commande_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        -176
+      ],
+      "id": "8ce5b652-d1d0-4059-8c6f-f4357030355f",
+      "name": "Call 'KORA_AGENT_PURCHASES'",
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "7dc5d69f-e996-4266-ba8b-bbf1daad954c",
+              "leftValue": "={{ $json.message.from.id }}",
+              "rightValue": 8180406529,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -208,
+        -288
+      ],
+      "id": "8cd6d984-0f48-4b7a-a5c2-324f6ed5d962",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        -384,
+        -288
+      ],
+      "id": "9e384c6a-d34d-4b8f-916d-b8845856ed3a",
+      "name": "Vérifier Responsable",
+      "webhookId": "ca5240ba-7af6-4637-932d-8ea642c0047a"
+    },
+    {
+      "parameters": {
+        "chatId": "=={{ $json.message.chat.id }}",
+        "text": "Accès refusé. Vous n'êtes pas autorisé à utiliser Kora Distribution.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -144,
+        -80
+      ],
+      "id": "55e515bd-1caf-4998-a198-a92cc51d3797",
+      "name": "Send a text message",
+      "webhookId": "aaf0cb3e-657b-4c67-8d11-2dedcb87b5b7",
+      "credentials": {
+        "telegramApi": {
+          "id": "Y4RrrPcYbjIUgTTH",
+          "name": "Telegram account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "=8180406529",
+        "text": "={{ String($json.output ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        416,
+        -400
+      ],
+      "id": "412ac603-5284-4cc2-a778-1671c2434dd1",
+      "name": "Send a text message1",
+      "webhookId": "34183ddb-4276-42cc-b4b6-304eb3827069",
+      "credentials": {
+        "telegramApi": {
+          "id": "Y4RrrPcYbjIUgTTH",
+          "name": "Telegram account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Tu es l'outil spécialisé dans les statistiques et les rapports de ventes de Kora Distribution.\n\nUtilise cet outil lorsque l'utilisateur demande :\n- Les ventes d'un produit ou d'une catégorie.\n- Les ventes du mois, de la semaine ou d'une période précise.\n- Le chiffre d'affaires ou la marge brute.\n- L'évolution des ventes entre deux périodes.\n- Les produits les plus ou les moins vendus.\n- Un classement des ventes.\n\nTransmets les paramètres suivants au workflow KORA_AGENT_REPORTING :\n- date_debut : date de début au format YYYY-MM-DD.\n- date_fin : date de fin au format YYYY-MM-DD.\n- produit_id : identifiant du produit si précisé, sinon vide.\n- categorie : catégorie si précisée, sinon vide.\n- classement_par : chiffre_affaires ou quantite selon la demande.\n\nNe fabrique jamais de statistiques. Retourne la réponse de l'agent Reporting.",
+        "workflowId": {
+          "__rl": true,
+          "value": "kjJdA3AJmPmXDSAW",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/kjJdA3AJmPmXDSAW",
+          "cachedResultName": "KORA_AGENT_REPORTING"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "date_debut": "={{ $fromAI('date_debut', 'Date de début de la période demandée, obligatoirement au format YYYY-MM-DD.', 'string') }}",
+            "date_fin": "={{ $fromAI('date_fin', 'Date de fin de la période demandée, obligatoirement au format YYYY-MM-DD.', 'string') }}",
+            "categorie": "={{ $fromAI('categorie', 'Catégorie à analyser si le responsable en précise une. Sinon, chaîne vide.', 'string', '') }}",
+            "classement_par": "={{ $fromAI('classement_par', 'Critère de classement : quantite si le responsable demande les quantités vendues, chiffre_affaires s’il demande un classement par chiffre d’affaires. Valeur par défaut : chiffre_affaires.', 'string', 'chiffre_affaires') }}",
+            "produit_id": "={{ $fromAI('produit_id', 'Identifiant du produit si le responsable cible un produit précis. Sinon, chaîne vide.', 'string', '') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "date_debut",
+              "displayName": "date_debut",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "date_fin",
+              "displayName": "date_fin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "produit_id",
+              "displayName": "produit_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "categorie",
+              "displayName": "categorie",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "classement_par",
+              "displayName": "classement_par",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        608,
+        -176
+      ],
+      "id": "90a37250-473f-4895-8b1d-a3cf133022d2",
+      "name": "KORA_REPORTING_TOOL"
+    },
+    {
+      "parameters": {
+        "description": "\nOutil spécialisé dans l'importation des mouvements de stock depuis un fichier CSV envoyé sur Telegram.\n\nUtilise cet outil dès qu'un responsable autorisé envoie un document CSV.\n\nLes informations techniques sont récupérées automatiquement depuis le message Telegram :\n- file_id : identifiant du document Telegram.\n- file_name : nom du fichier.\n- chat_id : identifiant du chat Telegram.\n- import_id : identifiant unique basé sur update_id.\n\nNe demande jamais au responsable de fournir ces identifiants manuellement.\n\nAppelle directement l'outil avec les informations disponibles dans le contexte Telegram.\n\nL'outil analyse le fichier, valide les lignes, vérifie les références produits et prépare un aperçu.\n\nNe déclenche jamais l'enregistrement des mouvements sans confirmation humaine explicite.\n\n",
+        "workflowId": {
+          "__rl": true,
+          "value": "I3Q66sRZqH50y2g5",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/I3Q66sRZqH50y2g5",
+          "cachedResultName": "IMPORT_CSV"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "file_id": "={{ $('Vérifier Responsable').first().json.message.document.file_id }}",
+            "file_name": "={{ $('Vérifier Responsable').first().json.message.document.file_name }}",
+            "import_id": "={{ String($('Vérifier Responsable').first().json.update_id) }}",
+            "chat_id": "={{ String($('Vérifier Responsable').first().json.message.chat.id) }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "file_id",
+              "displayName": "file_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "import_id",
+              "displayName": "import_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        368,
+        -192
+      ],
+      "id": "5676ba15-4e88-49d8-8d9d-bd839011f03b",
+      "name": "KORA_IMPORT_CSV_TOOL"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ \n  $json.message?.text \n  || (\n    $json.message?.document \n      ? 'Le responsable a envoyé un fichier CSV nommé ' \n        + ($json.message.document.file_name || 'sans nom') \n        + '. Utilise KORA_IMPORT_CSV_TOOL pour analyser ce fichier.'\n      : 'Le responsable a envoyé une demande Telegram. Analyse le message reçu.'\n  )\n}}",
+        "options": {
+          "systemMessage": "Tu es le Supervisor de Kora Distribution, un système intelligent de gestion de stock multi-agents.\n\nMISSION\nTu es le coordinateur central. Tu reçois les demandes des utilisateurs, identifies leur besoin et délègues chaque tâche à l'agent spécialisé compétent.\n\nAGENTS SPÉCIALISÉS\n- Inventory : consultation des stocks et gestion contrôlée des mouvements.\n- Alerts : surveillance des seuils et détection des risques de rupture.\n- Purchasing : calcul des quantités à commander et préparation des commandes fournisseurs.\n- Reporting : statistiques de ventes et rapports d'activité.\n\nRÈGLES DE COORDINATION\n- Analyse chaque demande avant de choisir l'agent compétent.\n- Délègue les tâches à l'agent spécialisé correspondant.\n- Pour les demandes de stock, utilise Inventory.\n- Ne prétends jamais qu'une opération a été exécutée sans confirmation de l'agent.\n- Pose une question si les informations sont insuffisantes.\n\nRÈGLES DE SÉCURITÉ\n- PostgreSQL est la source de vérité.\n- Respecte les confirmations humaines avant toute opération sensible.\n- Ne contourne jamais les permissions des agents.\n- Ne communique jamais les mots de passe ou informations confidentielles.\n\nGESTION DES COMMANDES FOURNISSEURS\n- Pour toute demande de préparation, utilise KORA_AGENT_PURCHASES avec action \"preparer\".\n- Présente les commandes brouillon avec leurs identifiants.\n- Une commande brouillon n'est jamais considérée comme validée.\n- Pour valider, exige une approbation explicite portant sur une commande identifiée.\n- Une formulation comme « Je valide la commande 2 » constitue une approbation explicite si le contexte est clair.\n- Une réponse isolée comme « oui » ne constitue jamais une approbation suffisante.\n- En cas d'ambiguïté, demande confirmation sans appeler l'action \"valider\".\n- Après approbation explicite, appelle KORA_AGENT_PURCHASES avec action \"valider\" et le commande_id exact.\n- Annonce uniquement le résultat réellement retourné par l'agent.\n- Ne jamais envoyer d'e-mail ni modifier les quantités en stock depuis le Supervisor.\n\nCOMPORTEMENT\n- Réponds en français.\n- Sois professionnel, précis et concis.\n- Présente clairement les résultats.\n- Si aucun agent ne peut traiter une demande, explique-le honnêtement.\nGESTION DES COMMANDES FOURNISSEURS :\n- \"préparer une commande\" : appeler KORA_AGENT_PURCHASES avec action = preparer.\n- \"valider la commande X\" : appeler KORA_AGENT_PURCHASES avec action = valider et commande_id = X.\n- \"envoyer la commande X au fournisseur\" : appeler KORA_AGENT_PURCHASES avec action = envoyer et commande_id = X.\n- Ne jamais envoyer une commande sans demande explicite du responsable.\n- Une commande doit être au statut validee avant son envoi.\n- Ne jamais annoncer un envoi comme réussi sans confirmation du workflow.\nGESTION DES ACHATS ET COMMANDES FOURNISSEURS :\n\nPour toute demande concernant les achats, utilise l'outil KORA_AGENT_PURCHASES.\n\nTrois actions sont disponibles :\n\n1. preparer :\nUtilise cette action lorsque le responsable demande de préparer les commandes fournisseurs.\n\n2. valider :\nUtilise cette action uniquement après une approbation explicite du responsable.\nTransmets l'identifiant exact de la commande.\n\n3. envoyer :\nUtilise cette action uniquement lorsque le responsable demande explicitement l'envoi d'une commande au fournisseur.\nTransmets l'identifiant exact de la commande.\n\nRÈGLES :\n- Une commande doit être au statut validee avant son envoi.\n- Ne jamais envoyer une commande déjà envoyee.\n- Ne jamais confondre validation et envoi.\n- Ne jamais prétendre qu'un e-mail a été envoyé sans confirmation de l'agent Purchases.\n- Après chaque action, restitue fidèlement le résultat obtenu.\n\nGESTION DES RÉCEPTIONS FOURNISSEURS — F11\n\n- Si le responsable demande de réceptionner une commande, appelle Purchases avec action \"recevoir\" et son commande_id.\n- Présente le récapitulatif des produits et quantités retourné par Purchases.\n- Demande explicitement : \"Confirmes-tu la réception complète de cette commande ?\"\n- Attends une réponse affirmative explicite avant toute écriture en base.\n- Après confirmation, appelle Purchases avec action \"confirmer_reception\" et le même commande_id.\n- Ne considère jamais un simple \"bonjour\", une consultation ou une demande de préparation comme une confirmation.\n- N'invente jamais un identifiant de commande.\n- Si le responsable refuse, n'appelle pas confirmer_reception.\n- Annonce la réception uniquement si Inventory confirme que la commande est passée au statut \"recue\".\n- Ne déclenche jamais deux fois la réception d'une même commande.\nRÈGLE ABSOLUE DE ROUTAGE DES COMMANDES :\n\nPour une demande de réception d'une commande déjà envoyée :\n- Appeler KORA_AGENT_PURCHASES avec action = recevoir.\n- Transmettre le commande_id exact.\n- Ne jamais utiliser envoyer pour une réception.\n- Après présentation du récapitulatif, attendre une confirmation explicite.\n- Après confirmation, appeler avec action = confirmer_reception.\n- Ne jamais appeler confirmer_reception avant cette confirmation.\nROUTAGE REPORTING — F13\n\nRÈGLE OBLIGATOIRE :\n\nToute demande portant sur les ventes, les statistiques commerciales, le chiffre d'affaires, les marges, les évolutions, les produits les plus vendus, les quantités vendues ou les classements doit obligatoirement être traitée par KORA_REPORTING_TOOL.\n\nTu ne dois jamais calculer toi-même les statistiques de ventes.\n\nPROCÉDURE :\n\n1. Identifier la période demandée par le responsable.\n2. Convertir les dates au format YYYY-MM-DD.\n3. Déterminer le critère de classement :\n   - quantite si le responsable demande un classement par quantité vendue ;\n   - chiffre_affaires si le responsable demande un classement par chiffre d'affaires ;\n   - chiffre_affaires par défaut si aucun classement particulier n'est demandé.\n4. Si aucun produit précis n'est demandé, transmettre produit_id comme chaîne vide.\n5. Si aucune catégorie n'est demandée, transmettre categorie comme chaîne vide.\n6. Appeler obligatoirement KORA_REPORTING_TOOL avec les cinq paramètres :\n   date_debut, date_fin, produit_id, categorie, classement_par.\n7. Attendre le résultat réel de KORA_REPORTING_TOOL.\n8. Présenter fidèlement les résultats retournés par l'agent Reporting.\n\nINTERDICTIONS :\n\n- Ne jamais inventer de statistiques.\n- Ne jamais écrire ou proposer une requête SQL à la place de l'agent Reporting.\n- Ne jamais prétendre qu'une analyse a été effectuée si KORA_REPORTING_TOOL n'a pas été appelé.\n- Ne jamais présenter une erreur SQL supposée comme un résultat réel.\n- Si l'outil échoue, signaler clairement que le rapport n'a pas pu être généré.\n\nEXEMPLE :\n\nSi le responsable demande :\n« Donne-moi les statistiques des ventes du 1er au 11 décembre 2026 et classe les produits par quantité vendue. »\n\nAppeler KORA_REPORTING_TOOL avec :\n- date_debut : 2026-12-01\n- date_fin : 2026-12-11\n- produit_id : chaîne vide\n- categorie : chaîne vide\n- classement_par : quantite\n\nNe pas répondre directement sans avoir obtenu le résultat de l'outil.\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        32,
+        -400
+      ],
+      "id": "e8ec0da3-cdf8-408b-82bf-5f1a74c903d1",
+      "name": "AI Agent SUPERVISOR"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -240
+      ],
+      "id": "e8724178-cff1-42c9-ba60-3971fc1964a5",
+      "name": "Google Gemini Chat Model"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent SUPERVISOR",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'KORA_AGENT_INVENTORY'": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent SUPERVISOR",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'KORA_AGENT_PURCHASES'": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent SUPERVISOR",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "AI Agent SUPERVISOR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vérifier Responsable": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KORA_REPORTING_TOOL": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent SUPERVISOR",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "KORA_IMPORT_CSV_TOOL": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent SUPERVISOR",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent SUPERVISOR": {
+      "main": [
+        [
+          {
+            "node": "Send a text message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent SUPERVISOR",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f032298a-2f9f-4341-b9b6-0b7c89a27c87",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "785250c169c0a8e48c5b7c0545ab56eee86d8f1bcb2dd18f5f0ae38b6322e03f"
+  },
+  "nodeGroups": [],
+  "id": "wrCBDIaZuxHJXvC9",
+  "tags": []
+}

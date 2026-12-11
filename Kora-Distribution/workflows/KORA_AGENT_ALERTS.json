@@ -1,0 +1,105 @@
+{
+  "name": "KORA_AGENT_ALERTS",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0e840b12-4082-4279-bdfb-34bd79a84601",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    produit_id,\n    nom,\n    categorie,\n    reference,\n    quantite_stock,\n    seuil_alerte\nFROM public.produits\nWHERE actif = TRUE\n  AND quantite_stock <= seuil_alerte\nORDER BY quantite_stock ASC\nLIMIT 100;",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        160,
+        0
+      ],
+      "id": "027aad86-4962-42ee-8bbc-0683dcd7c7a6",
+      "name": "Execute a SQL query",
+      "credentials": {
+        "postgres": {
+          "id": "ZHWXI3F29EFIaYvh",
+          "name": "KORA_POSTGRES_READONLY"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "8180406529",
+        "text": "={{  $input.all().length === 0    ? '✅ Aucune alerte de stock aujourd’hui.'    : '⚠️ ALERTES DE STOCK\\n\\n' +      $input.all().map(item =>        '📦 ' + item.json.nom +        '\\nRéférence : ' + item.json.reference +        '\\nStock actuel : ' + item.json.quantite_stock +        '\\nSeuil : ' + item.json.seuil_alerte      ).join('\\n\\n')}}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        320,
+        0
+      ],
+      "id": "971bbcad-ecc3-4fc6-9bdb-ffbcdb273846",
+      "name": "Send a text message",
+      "webhookId": "673c4800-c169-4c00-b48e-f1ee6b0629ba",
+      "credentials": {
+        "telegramApi": {
+          "id": "Y4RrrPcYbjIUgTTH",
+          "name": "Telegram account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5568ba7e-89fe-40da-8acc-05377a123704",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "785250c169c0a8e48c5b7c0545ab56eee86d8f1bcb2dd18f5f0ae38b6322e03f"
+  },
+  "nodeGroups": [],
+  "id": "LRC92nHkSSHnNnMm",
+  "tags": []
+}

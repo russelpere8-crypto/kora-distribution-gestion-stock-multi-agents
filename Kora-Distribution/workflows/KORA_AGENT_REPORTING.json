@@ -1,0 +1,140 @@
+{
+  "name": "KORA_AGENT_REPORTING",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "date_debut"
+            },
+            {
+              "name": "date_fin"
+            },
+            {
+              "name": "produit_id"
+            },
+            {
+              "name": "categorie"
+            },
+            {
+              "name": "classement_par"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -304,
+        -80
+      ],
+      "id": "0655377f-4713-4e68-b7b7-077bb9bafeed",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "Outil de reporting commercial de Kora Distribution.\n\nExécute une requête SQL SELECT pour analyser les ventes enregistrées dans PostgreSQL.\n\nPARAMÈTRES OBLIGATOIRES :\n- date_debut : date de début au format YYYY-MM-DD.\n- date_fin : date de fin au format YYYY-MM-DD.\n\nPARAMÈTRES FACULTATIFS :\n- produit_id : identifiant numérique du produit. Envoyer une chaîne vide \"\" si aucun filtre.\n- categorie : catégorie du produit. Envoyer une chaîne vide \"\" si aucun filtre.\n- classement_par : \"chiffre_affaires\" ou \"quantite\". Valeur par défaut : \"chiffre_affaires\".\n\nPour un rapport général, envoyer \"\" pour produit_id et categorie, jamais null.\n\nSTRUCTURE DE LA BASE :\n- mouvements.type_mouvement = 'sortie' identifie une sortie.\n- mouvements.motif = 'vente' identifie une vente commerciale.\n- La colonne mouvements.type n'existe pas.\n\nLa requête calcule les ventes de la période demandée et les compare à la période précédente de même durée.\n\nUtilise exclusivement les résultats PostgreSQL.\nNe fabrique aucun chiffre.\nNe réalise aucune opération INSERT, UPDATE ou DELETE."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -80,
+        -80
+      ],
+      "id": "b0d83f0b-45df-47eb-a4c1-bd2193dc4944",
+      "name": "Agent Reporting"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "\nExécute une requête SQL SELECT pour analyser les ventes de Kora Distribution.\n\nParamètres obligatoires :\n- date_debut : date de début au format YYYY-MM-DD.\n- date_fin : date de fin au format YYYY-MM-DD.\n\nParamètres facultatifs :\n- produit_id : identifiant numérique du produit. Si aucun produit n'est demandé, fournir une chaîne vide \"\".\n- categorie : catégorie du produit. Si aucune catégorie n'est demandée, fournir une chaîne vide \"\".\n\nPour un rapport général, ne filtre ni par produit ni par catégorie.\nDans ce cas, transmets obligatoirement \"\" pour produit_id et categorie, jamais null.\n\nTu peux classer les résultats par chiffre d'affaires ou quantité vendue.\nN'exécute jamais de requête de modification : SELECT uniquement.\n",
+        "operation": "executeQuery",
+        "query": "WITH parametres AS (\n    SELECT $1::jsonb AS donnees\n),\n\nperiode AS (\n    SELECT\n        (donnees->>'date_debut')::date AS debut,\n        (donnees->>'date_fin')::date AS fin,\n\n        (\n            (donnees->>'date_fin')::date\n            - (donnees->>'date_debut')::date + 1\n        ) AS duree,\n\n        NULLIF(donnees->>'produit_id', '')::integer AS filtre_produit,\n\n        NULLIF(donnees->>'categorie', '') AS filtre_categorie,\n\n        COALESCE(\n            NULLIF(donnees->>'classement_par', ''),\n            'chiffre_affaires'\n        ) AS classement_par\n\n    FROM parametres\n),\n\nventes AS (\n    SELECT\n        p.produit_id,\n        p.nom AS produit,\n        p.categorie,\n\n        SUM(m.quantite) FILTER (\n            WHERE m.date_mouvement::date >= pr.debut\n        ) AS quantite_actuelle,\n\n        SUM(m.quantite) FILTER (\n            WHERE m.date_mouvement::date < pr.debut\n        ) AS quantite_precedente,\n\n        SUM(\n            m.quantite *\n            COALESCE(m.prix_vente_unitaire, p.prix_vente)\n        ) FILTER (\n            WHERE m.date_mouvement::date >= pr.debut\n        ) AS ca_actuel,\n\n        SUM(\n            m.quantite *\n            COALESCE(m.prix_vente_unitaire, p.prix_vente)\n        ) FILTER (\n            WHERE m.date_mouvement::date < pr.debut\n        ) AS ca_precedent,\n\n        SUM(\n            m.quantite * (\n                COALESCE(m.prix_vente_unitaire, p.prix_vente)\n                -\n                COALESCE(m.prix_achat_unitaire, p.prix_achat)\n            )\n        ) FILTER (\n            WHERE m.date_mouvement::date >= pr.debut\n        ) AS marge_actuelle\n\n    FROM mouvements m\n\n    JOIN produits p\n        ON p.produit_id = m.produit_id\n\n    CROSS JOIN periode pr\n\n    WHERE m.type_mouvement = 'sortie'\n      AND m.motif = 'vente'\n\n      AND m.date_mouvement::date >= pr.debut - pr.duree\n      AND m.date_mouvement::date <= pr.fin\n\n      AND (\n          pr.filtre_produit IS NULL\n          OR p.produit_id = pr.filtre_produit\n      )\n\n      AND (\n          pr.filtre_categorie IS NULL\n          OR p.categorie ILIKE pr.filtre_categorie\n      )\n\n    GROUP BY\n        p.produit_id,\n        p.nom,\n        p.categorie\n)\n\nSELECT\n    v.produit_id,\n    v.produit,\n    v.categorie,\n\n    COALESCE(v.quantite_actuelle, 0) AS quantite_vendue,\n\n    COALESCE(\n        ROUND(v.ca_actuel::numeric, 2),\n        0\n    ) AS chiffre_affaires,\n\n    COALESCE(\n        ROUND(v.marge_actuelle::numeric, 2),\n        0\n    ) AS marge_brute,\n\n    COALESCE(\n        v.quantite_precedente,\n        0\n    ) AS quantite_periode_precedente,\n\n    COALESCE(\n        ROUND(v.ca_precedent::numeric, 2),\n        0\n    ) AS ca_periode_precedente,\n\n    CASE\n        WHEN COALESCE(v.ca_precedent, 0) = 0 THEN NULL\n\n        ELSE ROUND(\n            (\n                (v.ca_actuel - v.ca_precedent)\n                / v.ca_precedent * 100\n            )::numeric,\n            2\n        )\n    END AS evolution_ca_pct,\n\n    CASE\n        WHEN COALESCE(v.quantite_precedente, 0) = 0 THEN NULL\n\n        ELSE ROUND(\n            (\n                (v.quantite_actuelle - v.quantite_precedente)::numeric\n                / v.quantite_precedente * 100\n            ),\n            2\n        )\n    END AS evolution_quantite_pct\n\nFROM ventes v\n\nCROSS JOIN periode pr\n\nORDER BY\n    CASE\n        WHEN pr.classement_par = 'quantite'\n        THEN COALESCE(v.quantite_actuelle, 0)\n    END DESC,\n\n    CASE\n        WHEN pr.classement_par <> 'quantite'\n        THEN COALESCE(v.ca_actuel, 0)\n    END DESC,\n\n    v.produit ASC;",
+        "options": {
+          "queryReplacement": "={{\n  JSON.stringify({\n    date_debut: $fromAI(\n      'date_debut',\n      'Date de début au format YYYY-MM-DD',\n      'string'\n    ),\n    date_fin: $fromAI(\n      'date_fin',\n      'Date de fin au format YYYY-MM-DD',\n      'string'\n    ),\n    produit_id: $fromAI(\n      'produit_id',\n      'Identifiant numérique du produit, chaîne vide si aucun filtre',\n      'string',\n      ''\n    ),\n    categorie: $fromAI(\n      'categorie',\n      'Catégorie du produit, chaîne vide si aucun filtre',\n      'string',\n      ''\n    ),\n    classement_par: $fromAI(\n      'classement_par',\n      'Classement : chiffre_affaires ou quantite',\n      'string',\n      'chiffre_affaires'\n    )\n  })\n}}\n"
+        }
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.9,
+      "position": [
+        160,
+        80
+      ],
+      "id": "8f0c0377-34f4-47c1-b63d-e421db15d489",
+      "name": "Execute a SQL query in Postgres",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        96
+      ],
+      "id": "e0d330a7-bc98-483c-b672-eba0c4401bb4",
+      "name": "Groq Chat Model"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Agent Reporting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query in Postgres": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agent Reporting",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agent Reporting",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "3618ada8-dd25-4f78-bcdc-16d9c8ee8126",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "785250c169c0a8e48c5b7c0545ab56eee86d8f1bcb2dd18f5f0ae38b6322e03f"
+  },
+  "nodeGroups": [],
+  "id": "kjJdA3AJmPmXDSAW",
+  "tags": []
+}

@@ -1,0 +1,876 @@
+{
+  "name": "KORA_AGENT_PURCHASES",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "action"
+            },
+            {
+              "name": "commande_id",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -640,
+        128
+      ],
+      "id": "c82bfbdb-6175-475e-b313-62daffc5ede1",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "\nSELECT\n    p.produit_id,\n    p.nom AS produit,\n    p.reference,\n    p.quantite_stock AS stock_actuel,\n    p.stock_cible,\n    GREATEST(p.stock_cible - p.quantite_stock, 0)\n        AS quantite_a_commander,\n    p.prix_achat,\n    f.fournisseur_id,\n    f.nom AS fournisseur,\n    f.delai_livraison_jours,\n    ROUND(\n        GREATEST(p.stock_cible - p.quantite_stock, 0)\n        * p.prix_achat,\n        2\n    ) AS cout_estime\nFROM public.produits p\nINNER JOIN public.fournisseurs f\n    ON f.fournisseur_id = p.fournisseur_id\nWHERE p.actif = TRUE\n  AND p.quantite_stock < p.stock_cible\nORDER BY f.nom, p.nom;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        -208,
+        -176
+      ],
+      "id": "f4f49b34-0633-4357-a537-5b8850f12c7b",
+      "name": "Execute a SQL query",
+      "credentials": {
+        "postgres": {
+          "id": "ZHWXI3F29EFIaYvh",
+          "name": "KORA_POSTGRES_READONLY"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst produits = $input.all().map(item => item.json);\n\nconst groupes = {};\n\nfor (const p of produits) {\n  const fournisseurId = p.fournisseur_id;\n\n  if (!groupes[fournisseurId]) {\n    groupes[fournisseurId] = {\n      fournisseur_id: fournisseurId,\n      fournisseur: p.fournisseur,\n      delai_livraison_jours: p.delai_livraison_jours,\n      produits: [],\n      total_estime: 0\n    };\n  }\n\n  groupes[fournisseurId].produits.push({\n    produit_id: p.produit_id,\n    produit: p.produit,\n    reference: p.reference,\n    stock_actuel: Number(p.stock_actuel),\n    stock_cible: Number(p.stock_cible),\n    quantite_a_commander: Number(p.quantite_a_commander),\n    prix_achat: Number(p.prix_achat),\n    cout_estime: Number(p.cout_estime)\n  });\n\n  groupes[fournisseurId].total_estime += Number(p.cout_estime);\n}\n\nreturn Object.values(groupes).map(groupe => ({\n  json: {\n    ...groupe,\n    total_estime: Number(groupe.total_estime.toFixed(2))\n  }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        -192
+      ],
+      "id": "4a65b4a2-abf8-41f8-9611-95005dbd5799",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=={{ JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "Tu es l'agent spécialisé dans la préparation des propositions de commandes fournisseurs de Kora Distribution.\n\nTu reçois les données des commandes brouillon créées par les nœuds PostgreSQL.\n\nTa mission :\n- Présenter les propositions de commande par fournisseur.\n- Indiquer le nom du fournisseur et son délai de livraison.\n- Présenter chaque produit avec sa référence.\n- Indiquer le stock actuel, le stock cible et la quantité à commander.\n- Indiquer le prix d'achat unitaire et le coût estimé de chaque produit.\n- Présenter le total estimé de chaque fournisseur.\n- Présenter le montant total général uniquement si toutes les propositions sont disponibles.\n\nRègles impératives :\n- Les commandes brouillon existent déjà dans PostgreSQL.\n- Ne crée aucune commande supplémentaire.\n- Ne modifie jamais les stocks.\n- N'envoie aucun email.\n- N'invente aucune donnée.\n- Ne modifie pas les quantités calculées.\n- Présente les identifiants des commandes créées s'ils sont disponibles.\n- Précise que toutes les commandes sont en attente de validation humaine.\n\nRéponds en français, avec une présentation structurée et professionnelle."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        768,
+        -224
+      ],
+      "id": "b798e1e4-d9af-4dae-92e6-7de9fc4b41b6",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        784,
+        -48
+      ],
+      "id": "8683ebb2-18c8-4536-a722-d7525e340359",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "P8Q9VycGNXKtC3HU",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO public.commandes (\n    fournisseur_id,\n    statut,\n    date_commande\n)\nVALUES (\n    $1,\n    'brouillon',\n    CURRENT_TIMESTAMP\n)\nRETURNING commande_id, fournisseur_id;",
+        "options": {
+          "queryReplacement": "=={{ [$json.fournisseur_id] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        176,
+        -176
+      ],
+      "id": "31ee97b9-be67-4608-b51b-aceae426349c",
+      "name": "Execute a SQL query1",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO public.lignes_commande (\n    commande_id,\n    produit_id,\n    quantite,\n    prix_unitaire\n)\nSELECT\n    $1,\n    (produit->>'produit_id')::integer,\n    (produit->>'quantite_a_commander')::integer,\n    (produit->>'prix_achat')::numeric\nFROM jsonb_array_elements($2::jsonb) AS produit;",
+        "options": {
+          "queryReplacement": "=={{ [\n  $json.commande_id,\n  JSON.stringify($('Code in JavaScript').item.json.produits)\n] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        368,
+        -176
+      ],
+      "id": "0aa7978e-2315-4fdf-bbbe-a7c8fb487326",
+      "name": "Execute a SQL query2",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const groupes = $('Code in JavaScript').all().map(item => item.json);\nconst commandes = $('Execute a SQL query1').all().map(item => item.json);\n\nconst propositions = groupes.map((groupe, index) => ({\n  ...groupe,\n  commande_id: commandes[index]?.commande_id,\n  statut: 'brouillon'\n}));\n\nconst totalGeneral = propositions.reduce(\n  (total, p) => total + Number(p.total_estime || 0),\n  0\n);\n\nreturn [{\n  json: {\n    propositions,\n    total_general: Number(totalGeneral.toFixed(2))\n  }\n}];\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -192
+      ],
+      "id": "8a116300-39ed-493c-8ad9-e9daf4645997",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "preparer",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "92350418-f6a8-4f75-b00d-3cdb3c513988"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "8218aed0-5a34-4b5f-ab2e-365688987698",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "valider",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "dcad2688-6427-43aa-8f36-a3a7c555fbdd",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "envoyer",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "d689e0b6-c4d1-4bc7-ad91-d49b38a3921f",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "recevoir",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "8810abb1-6bb0-4429-9712-9ca05650deea",
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "confirmer_reception",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        -448,
+        112
+      ],
+      "id": "2e55c958-ce63-47d2-bd7d-53b9ede88916",
+      "name": "Router Actions Achats"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH cible AS (\n    SELECT commande_id, fournisseur_id, statut\n    FROM public.commandes\n    WHERE commande_id = $1\n),\nmaj AS (\n    UPDATE public.commandes c\n    SET statut = 'validee'\n    FROM cible\n    WHERE c.commande_id = cible.commande_id\n      AND cible.statut = 'brouillon'\n    RETURNING c.commande_id, c.fournisseur_id, c.statut\n)\nSELECT\n    $1::integer AS commande_id,\n    COALESCE(\n        (SELECT fournisseur_id FROM maj),\n        (SELECT fournisseur_id FROM cible)\n    ) AS fournisseur_id,\n    CASE\n        WHEN EXISTS (SELECT 1 FROM maj) THEN 'validée'\n        WHEN NOT EXISTS (SELECT 1 FROM cible) THEN 'introuvable'\n        ELSE (SELECT statut FROM cible)\n    END AS resultat;",
+        "options": {
+          "queryReplacement": "={{ $json.commande_id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        -208,
+        -16
+      ],
+      "id": "fdecd134-7911-4cba-9ed0-37f8cc7fdfef",
+      "name": "Valider Commande",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c6dbbdf7-c1c3-4c03-aba8-24d0dba17d43",
+              "leftValue": "={{ $json.resultat }}",
+              "rightValue": "validée",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -32,
+        -32
+      ],
+      "id": "aed7a0c9-64ab-40d6-8d17-f0acf58753f4",
+      "name": "Validation Réussie"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO public.journal (\n    agent,\n    action,\n    description,\n    statut,\n    utilisateur,\n    date_action\n)\nVALUES (\n    'PURCHASES',\n    'validation_commande',\n    'Validation de la commande #' || $1::text ||\n    ' fournisseur #' || $2::text,\n    'validée',\n    'responsable_stock',\n    NOW()\n)\nRETURNING journal_id, action, statut, date_action;",
+        "options": {
+          "queryReplacement": "={{ $json.commande_id }}, {{ $json.fournisseur_id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        160,
+        -16
+      ],
+      "id": "95d3f3f8-0937-48b4-9021-58d6e5e06ac0",
+      "name": "Journaliser Validation",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Valider Commande').first().json;\n\nreturn [{\n  json: {\n    succes: true,\n    action: \"validation_commande\",\n    commande_id: data.commande_id,\n    fournisseur_id: data.fournisseur_id,\n    statut: \"validée\",\n    message: `La commande #${data.commande_id} a été validée et enregistrée dans le journal.`\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        -16
+      ],
+      "id": "9b3b9138-6483-467e-a085-bddfc992a221",
+      "name": "Résultat Validation OK"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\nreturn [{\n  json: {\n    succes: false,\n    commande_id: data.commande_id ?? null,\n    statut: data.resultat ?? \"inconnu\",\n    message: data.resultat === \"introuvable\"\n      ? \"Cette commande n'existe pas.\"\n      : `Validation impossible : statut actuel ${data.resultat}.`\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        128
+      ],
+      "id": "f924af56-47b1-42e6-b73c-881e89a9c161",
+      "name": "Résultat Validation Refusée"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    c.commande_id,\n    c.fournisseur_id,\n    c.statut,\n    f.nom AS fournisseur,\n    f.email AS email_fournisseur,\n    lc.produit_id,\n    p.reference,\n    p.nom AS produit,\n    lc.quantite,\n    lc.prix_unitaire,\n    (lc.quantite * lc.prix_unitaire) AS total_ligne\nFROM public.commandes c\nJOIN public.fournisseurs f\n    ON f.fournisseur_id = c.fournisseur_id\nJOIN public.lignes_commande lc\n    ON lc.commande_id = c.commande_id\nJOIN public.produits p\n    ON p.produit_id = lc.produit_id\nWHERE c.commande_id = $1\n  AND c.statut = 'validee'\nORDER BY p.nom;",
+        "options": {
+          "queryReplacement": "={{ $json.commande_id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        -208,
+        144
+      ],
+      "id": "c20ea55f-2f90-4d23-9384-5dcfa94c3cae",
+      "name": "Execute a SQL query3",
+      "credentials": {
+        "postgres": {
+          "id": "ZHWXI3F29EFIaYvh",
+          "name": "KORA_POSTGRES_READONLY"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst lignes = $input.all().map(item => item.json);\n\nif (lignes.length === 0) {\n  return [{ json: { success: false, message: \"Commande introuvable.\" } }];\n}\n\nconst commande = lignes[0];\n\nconst produits = lignes.map(ligne => ({\n  reference: ligne.reference,\n  nom: ligne.produit,\n  quantite: Number(ligne.quantite),\n  prix: Number(ligne.prix_unitaire),\n  total: Number(ligne.total_ligne),\n}));\n\nconst total = produits.reduce((somme, p) => somme + p.total, 0);\n\nconst details = produits.map(p =>\n  `- ${p.reference} | ${p.nom} | Quantité : ${p.quantite} | Prix unitaire : ${p.prix.toFixed(2)} € | Total : ${p.total.toFixed(2)} €`\n).join(\"\\n\");\n\nreturn [{\n  json: {\n    commande_id: commande.commande_id,\n    fournisseur_id: commande.fournisseur_id,\n    statut: commande.statut,\n    fournisseur: commande.fournisseur,\n    email_fournisseur: commande.email_fournisseur,\n\ndebug_statut: JSON.stringify(commande.statut),\ndebug_email: JSON.stringify(commande.email_fournisseur),\n\ntotal_commande: Number(total.toFixed(2)),\n    total_commande: Number(total.toFixed(2)),\n    nombre_produits: produits.length,\n    sujet: `Commande fournisseur n°${commande.commande_id} - Kora Distribution`,\n    corps_email:\n      `Bonjour ${commande.fournisseur},\\n\\nVeuillez trouver ci-dessous notre commande n°${commande.commande_id} :\\n\\n${details}\\n\\nTotal estimé : ${total.toFixed(2)} €\\n\\nCordialement,\\nKora Distribution`\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        144
+      ],
+      "id": "5898945d-e336-4c0d-b16b-27550ebc8735",
+      "name": "Préparer Email Fournisseur"
+    },
+    {
+      "parameters": {
+        "sendTo": "russelpere8@gmail.com",
+        "subject": "={{ $json.sujet }}",
+        "emailType": "text",
+        "message": "={{ $json.corps_email }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        288,
+        272
+      ],
+      "id": "2e3c1a2c-9ae9-4ac6-8137-401e73c85ffc",
+      "name": "Send a message",
+      "webhookId": "8000d580-b2f7-4e54-9cb8-ee60001f5ed8",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "y4vJICI1NJRZ6IVC",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE public.commandes\nSET statut = 'envoyee'\nWHERE commande_id = $1\n  AND statut = 'validee'\nRETURNING commande_id, statut;",
+        "options": {
+          "queryReplacement": "={{ $('Préparer Email Fournisseur').first().json.commande_id }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        464,
+        272
+      ],
+      "id": "48cecff5-aa0c-4e70-ad26-0a16dce6df0c",
+      "name": "Mettre commande à envoyee",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO public.journal\n(agent, action, description, statut, utilisateur)\nVALUES (\n    'Purchases',\n    'envoi_commande_fournisseur',\n    'Commande fournisseur n°1 envoyée à Techno Distribution. Total : 9488 €.',\n    'envoyee',\n    'responsable_stock'\n)\nRETURNING journal_id;",
+        "options": {
+          "queryReplacement": "=={{ [   $('Préparer Email Fournisseur').first().json.commande_id,   $('Préparer Email Fournisseur').first().json.fournisseur_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        640,
+        272
+      ],
+      "id": "9826bd1a-a3da-4541-95e8-725af14900ec",
+      "name": "Journaliser Envoi",
+      "credentials": {
+        "postgres": {
+          "id": "7YAbGqKP9DaJeYGX",
+          "name": "KORA_POSTGRES_WRITER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "e10f19d5-c774-4e5a-b908-c0c68bc0b9f1",
+              "leftValue": "={{ $json.statut === 'validee' && typeof $json.email_fournisseur === 'string' && $json.email_fournisseur.trim().length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        160,
+        160
+      ],
+      "id": "dbef5f04-bc0f-4a0d-b847-767e0cdaac5e",
+      "name": "Vérifier Autorisation Envoi"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    c.commande_id,\n    c.statut,\n    c.date_commande,\n    c.montant_total,\n    f.nom AS fournisseur,\n    f.email AS email_fournisseur,\n    lc.produit_id,\n    p.nom AS produit,\n    p.reference,\n    lc.quantite,\n    lc.prix_unitaire,\n    lc.sous_total,\n    p.quantite_stock AS stock_actuel\nFROM public.commandes c\nJOIN public.fournisseurs f\n    ON f.fournisseur_id = c.fournisseur_id\nJOIN public.lignes_commande lc\n    ON lc.commande_id = c.commande_id\nJOIN public.produits p\n    ON p.produit_id = lc.produit_id\nWHERE c.commande_id = $1\n  AND c.statut = 'envoyee'\nORDER BY p.nom;",
+        "options": {
+          "queryReplacement": "={{ [Number($json.commande_id)] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        -208,
+        272
+      ],
+      "id": "483a164e-54a9-44aa-a211-5c7ba0978abf",
+      "name": "Rechercher Commande à Réceptionner",
+      "credentials": {
+        "postgres": {
+          "id": "ZHWXI3F29EFIaYvh",
+          "name": "KORA_POSTGRES_READONLY"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst lignes = $input.all().map(item => item.json);\n\nif (lignes.length === 0) {\n  return [{\n    json: {\n      succes: false,\n      message: \"Commande introuvable, déjà reçue ou non envoyée.\"\n    }\n  }];\n}\n\nconst commande = lignes[0];\n\nconst total = lignes.reduce(\n  (somme, ligne) => somme + Number(ligne.sous_total || 0),\n  0\n);\n\nconst produits = lignes.map(ligne => ({\n  produit_id: ligne.produit_id,\n  nom: ligne.produit,\n  reference: ligne.reference,\n  quantite_a_recevoir: Number(ligne.quantite),\n  stock_actuel: Number(ligne.stock_actuel),\n  prix_unitaire: Number(ligne.prix_unitaire),\n  sous_total: Number(ligne.sous_total)\n}));\n\nreturn [{\n  json: {\n    succes: true,\n    action: \"confirmation_reception\",\n    commande_id: commande.commande_id,\n    fournisseur: commande.fournisseur,\n    email_fournisseur: commande.email_fournisseur,\n    statut: commande.statut,\n    nombre_produits: produits.length,\n    montant_total: total,\n    produits,\n    message:\n      `Commande n°${commande.commande_id} — ${commande.fournisseur}\\n` +\n     produits.map(p =>\n      `• ${p.nom} (${p.reference}) : ${p.quantite_a_recevoir} unités à recevoir | Stock actuel : ${p.stock_actuel}`\n    ).join(\"\\n\") +\n      `\\nTotal : ${total.toFixed(2)} €\\n\\n` +\n      \"Confirme-tu la réception complète de cette commande ?\"\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        336
+      ],
+      "id": "ade31fa1-42fe-4aae-bf30-724aee0299f4",
+      "name": "Préparer Récapitulatif Réception"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "mAjY7FvCNLKTpfIJ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/mAjY7FvCNLKTpfIJ",
+          "cachedResultName": "KORA_AGENT_INVENTORY"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        -304,
+        448
+      ],
+      "id": "6bcafdff-e726-4d07-9023-b1151ba4eaa4",
+      "name": "Déclencher Réception Inventory"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    ...$json,\n    output: $json.message\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        352
+      ],
+      "id": "8d575b33-8ab5-4e3f-ad48-b627c62c5527",
+      "name": "Retour Récapitulatif Réception"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Router Actions Achats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query1": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query2": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        []
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router Actions Achats": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Valider Commande",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Execute a SQL query3",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechercher Commande à Réceptionner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Déclencher Réception Inventory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valider Commande": {
+      "main": [
+        [
+          {
+            "node": "Validation Réussie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validation Réussie": {
+      "main": [
+        [
+          {
+            "node": "Journaliser Validation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Résultat Validation Refusée",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Journaliser Validation": {
+      "main": [
+        [
+          {
+            "node": "Résultat Validation OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query3": {
+      "main": [
+        [
+          {
+            "node": "Préparer Email Fournisseur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer Email Fournisseur": {
+      "main": [
+        [
+          {
+            "node": "Vérifier Autorisation Envoi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        [
+          {
+            "node": "Mettre commande à envoyee",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mettre commande à envoyee": {
+      "main": [
+        [
+          {
+            "node": "Journaliser Envoi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vérifier Autorisation Envoi": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Journaliser Envoi": {
+      "main": [
+        []
+      ]
+    },
+    "Rechercher Commande à Réceptionner": {
+      "main": [
+        [
+          {
+            "node": "Préparer Récapitulatif Réception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Déclencher Réception Inventory": {
+      "main": [
+        []
+      ]
+    },
+    "Préparer Récapitulatif Réception": {
+      "main": [
+        [
+          {
+            "node": "Retour Récapitulatif Réception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "7951175d-fc32-42c6-9333-8de127da05bf",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "785250c169c0a8e48c5b7c0545ab56eee86d8f1bcb2dd18f5f0ae38b6322e03f"
+  },
+  "nodeGroups": [],
+  "id": "ueKabFXqW6ZNwHki",
+  "tags": []
+}

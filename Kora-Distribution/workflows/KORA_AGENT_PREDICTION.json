@@ -1,0 +1,130 @@
+{
+  "name": "KORA_AGENT_PREDICTION",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "\nWITH consommation AS (\n    SELECT\n        p.produit_id,\n        p.nom,\n        p.reference,\n        p.quantite_stock,\n        f.nom AS fournisseur,\n        f.delai_livraison_jours,\n        COALESCE(\n            SUM(\n                CASE\n                    WHEN LOWER(m.type_mouvement) = 'sortie'\n                    THEN m.quantite\n                    ELSE 0\n                END\n            ), 0\n        ) / 30.0 AS consommation_quotidienne\n    FROM produits p\n    LEFT JOIN fournisseurs f\n        ON f.fournisseur_id = p.fournisseur_id\n    LEFT JOIN mouvements m\n        ON m.produit_id = p.produit_id\n        AND m.date_mouvement >= CURRENT_DATE - INTERVAL '30 days'\n    WHERE p.actif = TRUE\n    GROUP BY\n        p.produit_id,\n        p.nom,\n        p.reference,\n        p.quantite_stock,\n        f.nom,\n        f.delai_livraison_jours\n)\nSELECT\n    produit_id,\n    nom,\n    reference,\n    quantite_stock,\n    fournisseur,\n    consommation_quotidienne,\n    ROUND(\n        quantite_stock / NULLIF(consommation_quotidienne, 0),\n        1\n    ) AS jours_de_stock_restants,\n    delai_livraison_jours,\n    CASE\n        WHEN consommation_quotidienne = 0\n            THEN 'PREDICTION IMPOSSIBLE'\n        WHEN delai_livraison_jours IS NULL\n            THEN 'DELAI FOURNISSEUR INDISPONIBLE'\n        WHEN quantite_stock / consommation_quotidienne\n             < delai_livraison_jours + 3\n            THEN 'RISQUE DE RUPTURE'\n        ELSE 'RISQUE NON DETECTE'\n    END AS prediction\nFROM consommation\nORDER BY jours_de_stock_restants ASC NULLS LAST\nLIMIT 100;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        80,
+        0
+      ],
+      "id": "4cb007c0-da7a-4dd4-a731-3f9a33ba1524",
+      "name": "Execute a SQL query",
+      "credentials": {
+        "postgres": {
+          "id": "ZHWXI3F29EFIaYvh",
+          "name": "KORA_POSTGRES_READONLY"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -128,
+        0
+      ],
+      "id": "f09c7bfc-608b-4bb9-962f-13a57f2dbe56",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=={{ JSON.stringify($json) }}",
+        "options": {
+          "systemMessage": "Tu es l'agent spécialisé dans la prédiction des ruptures de stock de Kora Distribution.\n\nTu analyses exclusivement les résultats fournis par PostgreSQL.\n\nPour chaque produit :\n- Présente son nom et sa référence.\n- Indique son stock actuel.\n- Indique sa consommation quotidienne.\n- Indique les jours de stock restants.\n- Indique le délai de livraison du fournisseur.\n- Présente la prédiction de risque.\n\nUn produit est à risque si ses jours de stock restants sont inférieurs au délai de livraison + 3 jours.\n\nNe fabrique aucune donnée.\nSi la consommation est nulle, indique que la prédiction est impossible faute de sorties récentes.\nPrésente les résultats clairement en français."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        240,
+        0
+      ],
+      "id": "16a86737-059f-4841-b537-417d9931ad2e",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-120b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        240,
+        176
+      ],
+      "id": "8783abf2-af09-4b8e-9628-9c0769bc090c",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "P8Q9VycGNXKtC3HU",
+          "name": "Groq account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "4face1e3-bbce-46a2-ba2e-d0c7d41f3de4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "785250c169c0a8e48c5b7c0545ab56eee86d8f1bcb2dd18f5f0ae38b6322e03f"
+  },
+  "nodeGroups": [],
+  "id": "fI3XAfbG4XRE19Sh",
+  "tags": []
+}
