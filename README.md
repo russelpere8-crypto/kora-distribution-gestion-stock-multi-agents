@@ -167,3 +167,11 @@ Projet personnel de conception et de développement réalisé dans le cadre de m
 ### Agent Superviseur (SUPERVISOR)
 
 ![Agent Superviseur](Kora-Distribution%20-%20image/SUPERVISOR.PNG)
+
+### Capture
+
+![Agent Superviseur](Kora-Distribution%20-%20image/PURCHASES.PNG)
+
+![Agent Superviseur](Kora-Distribution%20-%20image/INVENTORY.PNG)
+
+![Agent Superviseur](Kora-Distribution%20-%20image/chiffre_d%20affaire.PNG)
