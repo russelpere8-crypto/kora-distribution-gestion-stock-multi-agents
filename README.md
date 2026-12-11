@@ -164,4 +164,6 @@ Ce projet m'a permis de travailler sur plusieurs domaines :
 Projet personnel de conception et de développement réalisé dans le cadre de mon parcours de montée en compétences en automatisation, bases de données et intelligence artificielle.
 
 **Kora Distribution — Une équipe d'agents IA au service de la gestion des stocks.**
-![Capture du projet](Kora-Distribution%20-%20image/SUPERVISOR.png)
+### Agent Superviseur (SUPERVISOR)
+
+![Agent Superviseur](Kora-Distribution%20-%20image/SUPERVISOR.PNG)
