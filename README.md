@@ -175,3 +175,7 @@ Projet personnel de conception et de développement réalisé dans le cadre de m
 ![Agent Superviseur](Kora-Distribution%20-%20image/INVENTORY.PNG)
 
 ![Agent Superviseur](Kora-Distribution%20-%20image/chiffre_d%20affaire.PNG)
+
+![Agent Superviseur](Kora-Distribution%20-%20image/envoie_commande.PNG)
+
+![Agent Superviseur](Kora-Distribution%20-%20image/test_import.PNG)
